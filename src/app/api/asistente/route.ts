@@ -19,6 +19,7 @@ import {
 } from '@/lib/asistente/limites';
 import { construirPrompt } from '@/lib/asistente/prompt';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { conCors, respuestaPreflight } from '@/lib/cors';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -75,7 +76,7 @@ async function modelo(locale: 'es' | 'en') {
   return groq(process.env.GROQ_MODEL || MODELO_POR_DEFECTO);
 }
 
-export async function POST(request: Request) {
+async function responder(request: Request) {
   const mock = process.env.ASISTENTE_MOCK === '1';
 
   let cuerpo: unknown;
@@ -227,4 +228,14 @@ export async function POST(request: Request) {
     cancel: (motivo) => lector.cancel(motivo),
   });
   return createUIMessageStreamResponse({ stream });
+}
+
+// CORS para la versión web de la app móvil: se aplica a todas las respuestas (stream y
+// errores) en un solo lugar, sin tocar la lógica de responder.
+export async function POST(request: Request) {
+  return conCors(await responder(request), request);
+}
+
+export function OPTIONS(request: Request) {
+  return respuestaPreflight(request);
 }

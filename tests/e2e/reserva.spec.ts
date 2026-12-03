@@ -198,6 +198,87 @@ test('enviar el formulario vacío lleva el foco al selector de salida y lista lo
   ).toHaveAttribute('autocomplete', 'tel');
 });
 
+/**
+ * Paga en el Checkout de Stripe (versión de diciembre de 2026): la tarjeta va dentro del
+ * iframe del formulario y la moneda en otro iframe. Si aparece el selector de moneda se
+ * elige USD; eso recarga los métodos de pago, así que después se vuelve a elegir
+ * "Tarjeta". El código postal solo se llena si Stripe lo pide.
+ */
+async function pagarConTarjeta4242(page: import('@playwright/test').Page) {
+  const formulario = page.frameLocator(
+    'iframe[title="Marco de formulario integrado seguro"]',
+  );
+  const monedas = page.frameLocator(
+    'iframe[title="Selector seguro de divisas"]',
+  );
+  const numero = formulario.locator('#payment-numberInput');
+  // Los radios de Stripe quedan ocultos bajo su propio diseño: se hace clic en el texto.
+  const tarjeta = formulario.getByText('Tarjeta', { exact: true });
+
+  // El formulario carga primero; el selector de moneda puede tardar unos segundos más.
+  await expect(numero.or(tarjeta).first()).toBeVisible({ timeout: 30_000 });
+  const hayMoneda = await monedas
+    .locator('#currency-usd')
+    .waitFor({ state: 'attached', timeout: 8_000 })
+    .then(() => true, () => false);
+  if (hayMoneda) {
+    // El input del radio está oculto (u-visually-hidden). Se elige la opción como una
+    // persona: clic en la opción "US$" y, si no cambió (pasa en móvil), con el teclado.
+    const usd = monedas.locator('#currency-usd');
+    await expect(async () => {
+      await monedas.getByText(/US\$/).click();
+      if (!(await usd.isChecked())) {
+        await monedas.locator('#currency-crc').focus();
+        await page.keyboard.press('ArrowRight');
+      }
+      await expect(usd).toBeChecked({ timeout: 5_000 });
+    }).toPass({ timeout: 30_000 });
+    // Cambiar de moneda recarga los métodos de pago: se vuelve a elegir "Tarjeta". En
+    // escritorio es una opción de una lista; en móvil, un acordeón que puede venir abierto
+    // (si se toca abierto, se cierra).
+    const acordeonTarjeta = formulario.getByRole('button', {
+      name: 'Tarjeta',
+      exact: true,
+    });
+    await expect(tarjeta.or(acordeonTarjeta).first()).toBeVisible({
+      timeout: 30_000,
+    });
+    if (await acordeonTarjeta.isVisible()) {
+      if ((await acordeonTarjeta.getAttribute('aria-expanded')) !== 'true') {
+        await acordeonTarjeta.click();
+      }
+    } else {
+      await tarjeta.click();
+    }
+    await expect(numero).toBeVisible({ timeout: 30_000 });
+  }
+
+  // Stripe puede volver a montar el formulario después de cambiar la moneda y borrar lo
+  // escrito. Se llena, se comprueba, se paga y se espera la página de gracias; si algo se
+  // perdió, Checkout no cobra (marca los campos vacíos) y se vuelve a intentar.
+  const caducidad = formulario.locator('#payment-expiryInput');
+  const cvc = formulario.locator('#payment-cvcInput');
+  const titular = formulario.locator('#payment-nameInput');
+  const postal = formulario.locator('#payment-postalCodeInput');
+  await expect(async () => {
+    await numero.fill('4242 4242 4242 4242');
+    await caducidad.fill('12 / 34');
+    await cvc.fill('123');
+    await titular.fill('Ana Mora');
+    if (await postal.isVisible()) await postal.fill('10001');
+    await expect(numero).toHaveValue(/4242 4242 4242 4242/, { timeout: 2_000 });
+    await expect(caducidad).toHaveValue(/12 \/ 34/, { timeout: 2_000 });
+    await expect(cvc).toHaveValue('123', { timeout: 2_000 });
+    await expect(titular).toHaveValue('Ana Mora', { timeout: 2_000 });
+    // Se paga con el teclado: en móvil Playwright no logra desplazar hasta el botón
+    // dentro del iframe ("outside of the viewport") y el clic nunca llega.
+    await formulario
+      .getByTestId('payment-form-submit-button')
+      .press('Enter', { timeout: 5_000 });
+    await page.waitForURL(/\/es\/reserva\/gracias/, { timeout: 30_000 });
+  }).toPass({ timeout: 150_000 });
+}
+
 // Pago real con la tarjeta de prueba 4242 en Stripe Checkout. Necesita `stripe listen`
 // reenviando a /api/stripe/webhook y se activa con E2E_STRIPE_REAL=1. Los selectores de
 // la página de Stripe pueden cambiar con el tiempo.
@@ -206,17 +287,13 @@ test('pago real con la tarjeta de prueba 4242', async ({ page }) => {
     !process.env.E2E_STRIPE_REAL,
     'Se activa con E2E_STRIPE_REAL=1 y stripe listen corriendo',
   );
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const salidaId = await crearSalida({ enMs: 5 * DIA_MS, cupo: 5 });
   const email = `${unico('pago')}@example.com`;
   let reservaId: string | undefined;
   try {
     await reservarHastaStripe(page, salidaId, email);
-    await page.locator('#cardNumber').fill('4242 4242 4242 4242');
-    await page.locator('#cardExpiry').fill('12 / 34');
-    await page.locator('#cardCvc').fill('123');
-    await page.locator('#billingName').fill('Ana Mora');
-    await page.getByTestId('hosted-payment-submit-button').click();
+    await pagarConTarjeta4242(page);
     await page.waitForURL(/\/es\/reserva\/gracias/, { timeout: 90_000 });
     await expect(page.getByText('¡Tu reserva está confirmada!')).toBeVisible({
       timeout: 45_000,

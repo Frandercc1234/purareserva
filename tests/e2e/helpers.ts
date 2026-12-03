@@ -22,7 +22,11 @@ export const anon = createClient(
   { auth: { persistSession: false } },
 );
 
-export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+// Sin clave, el constructor de Stripe lanza y ninguna prueba que importe este archivo
+// llegaría a correr. Con el valor de relleno, solo fallan las pruebas que usan Stripe.
+export const stripe = new Stripe(
+  process.env.STRIPE_SECRET_KEY || 'sk_test_falta_STRIPE_SECRET_KEY',
+);
 
 /** Ir a una ruta y esperar a que React termine de hidratar los formularios. */
 export async function irA(page: Page, ruta: string) {

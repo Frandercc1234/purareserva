@@ -19,6 +19,11 @@ test.beforeEach(({}, info) => {
   test.skip(info.project.name !== 'desktop', 'Prueba de API: corre solo en desktop');
 });
 
+// Solo dos pruebas necesitan Stripe (crear la sesión de pago y reembolsar). Sin una
+// clave de prueba se saltan; las de validación y de tokens corren siempre.
+const HAY_STRIPE = Boolean(process.env.STRIPE_SECRET_KEY?.startsWith('sk_test_'));
+const SIN_STRIPE = 'Necesita STRIPE_SECRET_KEY de prueba (sk_test_)';
+
 const CREAR = '/api/movil/reservas';
 const CONSULTAR = '/api/movil/reservas/consultar';
 const CANCELAR = '/api/movil/reservas/cancelar';
@@ -75,6 +80,7 @@ test.describe('POST /api/movil/reservas', () => {
   test('con datos válidos devuelve token y url de Stripe, y la reserva queda pendiente de pago', async ({
     request,
   }) => {
+    test.skip(!HAY_STRIPE, SIN_STRIPE);
     const salidaId = await crearSalida({ enMs: 4 * DIA_MS, cupo: 5 });
     const email = `${unico('movil-crear')}@example.com`;
     try {
@@ -284,40 +290,65 @@ test.describe('POST /api/movil/reservas/cancelar', () => {
     }
   });
 
-  test('antes del límite reembolsa en Stripe y después del límite cancela sin reembolso', async ({
+  test('un token casi igual al de otra reserva responde igual que uno inexistente', async ({
     request,
   }) => {
-    // El negocio 1 del seed permite cancelar con reembolso hasta 24 horas antes.
+    const salidaId = await crearSalida({ enMs: 3 * DIA_MS });
+    const b = await crearReserva({ salidaId, nombre: 'Reserva B' });
+    // Mismo formato, un carácter distinto: no es el token de B.
+    const ultimo = b.token.at(-1) === 'A' ? 'B' : 'A';
+    const casi = b.token.slice(0, 42) + ultimo;
+    try {
+      for (const url of [CONSULTAR, CANCELAR]) {
+        const cuerpo = (token: string) =>
+          url === CONSULTAR ? { tokens: [token] } : { token };
+        const ajeno = await request.post(url, { data: cuerpo(casi) });
+        const inexistente = await request.post(url, { data: cuerpo(TOKEN_INEXISTENTE) });
+        expect(ajeno.status(), url).toBe(inexistente.status());
+        expect(await ajeno.text(), url).toBe(await inexistente.text());
+      }
+      expect((await estadoDeReserva(b.id))?.estado).toBe('confirmada');
+    } finally {
+      await limpiar({ reservaIds: [b.id], salidaIds: [salidaId] });
+    }
+  });
+
+  // El negocio 1 del seed permite cancelar con reembolso hasta 24 horas antes.
+  test('antes del límite reembolsa el depósito en Stripe', async ({ request }) => {
+    test.skip(!HAY_STRIPE, SIN_STRIPE);
     const salidaLejana = await crearSalida({ enMs: 3 * DIA_MS });
-    const salidaCercana = await crearSalida({ enMs: 10 * HORA_MS });
     const pi = await cobroDePrueba(3900);
-    const conReembolso = await crearReserva({
+    const r = await crearReserva({
       salidaId: salidaLejana,
       email: `delivered+${unico('movil-reembolso')}@resend.dev`,
       paymentIntent: pi,
     });
-    const sinReembolso = await crearReserva({
+    try {
+      const res = await request.post(CANCELAR, { data: { token: r.token } });
+      expect(res.status()).toBe(200);
+      expect(await res.json()).toEqual({ estado: 'reembolsada', reembolso: true });
+      expect((await estadoDeReserva(r.id))?.estado).toBe('reembolsada');
+      const reembolsos = await stripe.refunds.list({ payment_intent: pi });
+      expect(reembolsos.data).toHaveLength(1);
+      expect(reembolsos.data[0]).toMatchObject({ amount: 3900, status: 'succeeded' });
+    } finally {
+      await limpiar({ reservaIds: [r.id], salidaIds: [salidaLejana] });
+    }
+  });
+
+  test('después del límite cancela sin reembolso', async ({ request }) => {
+    const salidaCercana = await crearSalida({ enMs: 10 * HORA_MS });
+    const r = await crearReserva({
       salidaId: salidaCercana,
       email: `delivered+${unico('movil-sinreembolso')}@resend.dev`,
     });
     try {
-      const res1 = await request.post(CANCELAR, { data: { token: conReembolso.token } });
-      expect(res1.status()).toBe(200);
-      expect(await res1.json()).toEqual({ estado: 'reembolsada', reembolso: true });
-      expect((await estadoDeReserva(conReembolso.id))?.estado).toBe('reembolsada');
-      const reembolsos = await stripe.refunds.list({ payment_intent: pi });
-      expect(reembolsos.data).toHaveLength(1);
-      expect(reembolsos.data[0]).toMatchObject({ amount: 3900, status: 'succeeded' });
-
-      const res2 = await request.post(CANCELAR, { data: { token: sinReembolso.token } });
-      expect(res2.status()).toBe(200);
-      expect(await res2.json()).toEqual({ estado: 'cancelada', reembolso: false });
-      expect((await estadoDeReserva(sinReembolso.id))?.estado).toBe('cancelada');
+      const res = await request.post(CANCELAR, { data: { token: r.token } });
+      expect(res.status()).toBe(200);
+      expect(await res.json()).toEqual({ estado: 'cancelada', reembolso: false });
+      expect((await estadoDeReserva(r.id))?.estado).toBe('cancelada');
     } finally {
-      await limpiar({
-        reservaIds: [conReembolso.id, sinReembolso.id],
-        salidaIds: [salidaLejana, salidaCercana],
-      });
+      await limpiar({ reservaIds: [r.id], salidaIds: [salidaCercana] });
     }
   });
 

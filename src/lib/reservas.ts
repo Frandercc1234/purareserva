@@ -1,5 +1,5 @@
 import 'server-only';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { evaluarCancelacion } from '@/lib/cancelacion';
 import { notificarCancelacion } from '@/lib/email';
 import { formatearFechaHora } from '@/lib/fechas';
@@ -18,6 +18,9 @@ import {
 
 export type ReservaInput = z.infer<typeof reservaSchema>;
 
+/** Token de reserva tal como lo genera `generarToken()`: 32 bytes en base64url. */
+export const tokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
 const ERRORES_RPC: CodigoError[] = [
   'SIN_CUPO',
   'SALIDA_NO_DISPONIBLE',
@@ -26,9 +29,11 @@ const ERRORES_RPC: CodigoError[] = [
 
 /**
  * Crea la reserva (cupo retenido por `crear_reserva`) y la sesión de Checkout del
- * depósito. Valida la entrada con `reservaSchema`, así que acepta tanto el
- * contenido de un FormData como un cuerpo JSON. Si Stripe falla, la reserva
- * queda expirada para liberar el cupo.
+ * depósito. Si Stripe falla, la reserva queda expirada para liberar el cupo.
+ *
+ * Es el punto de validación de las reservas: recibe la entrada sin validar y la
+ * revisa con `reservaSchema` antes de tocar la base, tanto para el FormData del
+ * formulario web como para el JSON de /api/movil/reservas.
  */
 export async function crearReservaConPago(
   datos: unknown,

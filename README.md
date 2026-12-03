@@ -170,6 +170,7 @@ Necesitás:
    | `EMAIL_FROM`                    | Ya viene con el remitente de prueba de Resend              |
    | `GROQ_API_KEY`                  | [console.groq.com](https://console.groq.com), gratis. Sin ella el chat no responde |
    | `ASISTENTE_SALT`                | Cualquier texto aleatorio (sal del hash de visitantes)     |
+   | `MOVIL_ORIGENES`                | Orígenes de la versión web de la app móvil, separados por comas (en local, `http://localhost:8081`). Cada uno como `esquema://host[:puerto]`, sin ruta ni puerto por defecto. Solo habilita CORS en `/api/movil/*` y `/api/asistente`; vacía, no se agrega ninguna cabecera CORS |
 
    Con `onboarding@resend.dev`, Resend solo entrega correos al dueño de la cuenta. Con los correos de prueba de la demo, el envío falla y se registra, y la reserva sigue igual. Para entregar a cualquier destinatario hay que verificar un dominio en Resend y cambiar `EMAIL_FROM`.
 

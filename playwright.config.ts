@@ -40,6 +40,7 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,
     // El asistente usa el modelo simulado: sin Groq, sin cuota y sin límites de uso.
-    env: { ASISTENTE_MOCK: '1' },
+    // MOVIL_ORIGENES: origen de Expo web en local, para las pruebas de CORS.
+    env: { ASISTENTE_MOCK: '1', MOVIL_ORIGENES: 'http://localhost:8081' },
   },
 });

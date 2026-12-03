@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { cancelarReservaPorToken, tokenSchema } from '@/lib/reservas';
 import type { CodigoError } from '@/lib/validaciones';
+import { conCors, respuestaPreflight } from '@/lib/cors';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +15,7 @@ const ESTADOS: Partial<Record<CodigoError, number>> = {
 };
 
 /** Cancela la reserva del token (reembolsa si está dentro del plazo del negocio). */
-export async function POST(request: Request) {
+async function responder(request: Request) {
   let cuerpo: unknown;
   try {
     cuerpo = await request.json();
@@ -34,4 +35,12 @@ export async function POST(request: Request) {
   return status
     ? NextResponse.json({ error: r.error }, { status })
     : NextResponse.json({ error: 'DESCONOCIDO' }, { status: 500 });
+}
+
+export async function POST(request: Request) {
+  return conCors(await responder(request), request);
+}
+
+export function OPTIONS(request: Request) {
+  return respuestaPreflight(request);
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { crearReservaConPago } from '@/lib/reservas';
 import type { CodigoError } from '@/lib/validaciones';
+import { conCors, respuestaPreflight } from '@/lib/cors';
 
 export const runtime = 'nodejs';
 
@@ -13,7 +14,7 @@ const ESTADOS: Partial<Record<CodigoError, number>> = {
 };
 
 /** Crea la reserva y la sesión de pago para la app móvil. Valida en crearReservaConPago. */
-export async function POST(request: Request) {
+async function responder(request: Request) {
   let cuerpo: unknown;
   try {
     cuerpo = await request.json();
@@ -39,4 +40,12 @@ export async function POST(request: Request) {
       : { error: r.error },
     { status },
   );
+}
+
+export async function POST(request: Request) {
+  return conCors(await responder(request), request);
+}
+
+export function OPTIONS(request: Request) {
+  return respuestaPreflight(request);
 }

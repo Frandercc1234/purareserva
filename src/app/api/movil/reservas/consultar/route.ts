@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { consultarReservas, tokenSchema } from '@/lib/reservas';
+import { conCors, respuestaPreflight } from '@/lib/cors';
 
 export const runtime = 'nodejs';
 
@@ -10,7 +11,7 @@ const entradaSchema = z.object({ tokens: z.array(tokenSchema).min(1).max(20) });
  * Estado de las reservas guardadas en el teléfono. El token va en el cuerpo, nunca en
  * la URL. Los tokens que no existen se omiten sin decir cuáles.
  */
-export async function POST(request: Request) {
+async function responder(request: Request) {
   let cuerpo: unknown;
   try {
     cuerpo = await request.json();
@@ -29,4 +30,12 @@ export async function POST(request: Request) {
     console.error('movil: no se pudieron consultar las reservas', e);
     return NextResponse.json({ error: 'DESCONOCIDO' }, { status: 500 });
   }
+}
+
+export async function POST(request: Request) {
+  return conCors(await responder(request), request);
+}
+
+export function OPTIONS(request: Request) {
+  return respuestaPreflight(request);
 }

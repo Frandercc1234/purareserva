@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { ipDe } from '@/lib/asistente/limites';
 import { crearReservaConPago } from '@/lib/reservas';
 import type { CodigoError } from '@/lib/validaciones';
 import { conCors, respuestaPreflight } from '@/lib/cors';
@@ -10,6 +11,7 @@ const ESTADOS: Partial<Record<CodigoError, number>> = {
   SALIDA_NO_EXISTE: 404,
   SIN_CUPO: 409,
   SALIDA_NO_DISPONIBLE: 409,
+  LIMITE: 429,
   STRIPE_ERROR: 502,
 };
 
@@ -22,7 +24,7 @@ async function responder(request: Request) {
     return NextResponse.json({ error: 'VALIDACION', campos: {} }, { status: 400 });
   }
 
-  const r = await crearReservaConPago(cuerpo);
+  const r = await crearReservaConPago(cuerpo, ipDe(request));
   if (r.ok) {
     return NextResponse.json({
       token: r.token,

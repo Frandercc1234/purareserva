@@ -1,18 +1,9 @@
-import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { bearerValido } from '@/lib/autorizacion';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-/** Compara el token sin filtrar información por el tiempo de respuesta. */
-function tokenValido(recibido: string | null) {
-  const esperado = process.env.SALUD_TOKEN;
-  if (!esperado || !recibido) return false;
-  const a = Buffer.from(recibido);
-  const b = Buffer.from(esperado);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 /**
  * Ping anti-pausa: una consulta mínima a la base para que Supabase (plan gratuito)
@@ -20,11 +11,7 @@ function tokenValido(recibido: string | null) {
  * Lo llama el workflow keepalive.yml.
  */
 export async function GET(request: Request) {
-  const autorizacion = request.headers.get('authorization') ?? '';
-  const token = autorizacion.startsWith('Bearer ')
-    ? autorizacion.slice('Bearer '.length)
-    : null;
-  if (!tokenValido(token)) {
+  if (!bearerValido(request, process.env.SALUD_TOKEN)) {
     return NextResponse.json({ error: 'NO_AUTORIZADO' }, { status: 401 });
   }
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { evaluarCancelacion } from '@/lib/cancelacion';
 import { notificarCancelacion } from '@/lib/email';
 import { formatearFechaHora } from '@/lib/fechas';
+import { registrarIntentoReserva } from '@/lib/limite-reservas';
 import { crearCheckoutDeposito, getStripe } from '@/lib/stripe';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { generarToken, hashToken } from '@/lib/tokens';
@@ -34,9 +35,13 @@ const ERRORES_RPC: CodigoError[] = [
  * Es el punto de validación de las reservas: recibe la entrada sin validar y la
  * revisa con `reservaSchema` antes de tocar la base, tanto para el FormData del
  * formulario web como para el JSON de /api/movil/reservas.
+ *
+ * `ip` es la del visitante (`ipDe`) y solo se usa para el límite diario: cada intento con
+ * datos válidos cuenta, se cree o no la reserva.
  */
 export async function crearReservaConPago(
   datos: unknown,
+  ip: string,
 ): Promise<
   | { ok: true; token: string; urlPago: string; expiraEn: string }
   | { ok: false; error: CodigoError; campos?: Record<string, string> }
@@ -53,6 +58,20 @@ export async function crearReservaConPago(
 
   const token = generarToken();
   const admin = createAdminClient();
+
+  // Si el contador falla, no se crea la reserva (igual que el asistente): el límite no se
+  // puede saltar haciéndolo fallar, y crear_reserva usa la misma base.
+  try {
+    if (!(await registrarIntentoReserva(ip, admin))) {
+      return { ok: false, error: 'LIMITE' };
+    }
+  } catch (e) {
+    console.error(
+      'reservas: falló el control de uso',
+      e instanceof Error ? e.message : 'error',
+    );
+    return { ok: false, error: 'DESCONOCIDO' };
+  }
 
   // El precio, el depósito y el negocio se calculan en la base, nunca aquí.
   const { data: reserva, error } = await admin.rpc('crear_reserva', {

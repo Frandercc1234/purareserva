@@ -162,6 +162,7 @@ export type CodigoError =
   | 'RESERVA_NO_EXISTE'
   | 'NO_CANCELABLE'
   | 'STRIPE_ERROR'
+  | 'LIMITE'
   | 'DESCONOCIDO';
 
 export type Resultado<T = undefined> =

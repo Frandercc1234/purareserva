@@ -362,6 +362,25 @@ export type Database = {
         };
         Relationships: [];
       };
+      uso_reservas: {
+        Row: {
+          clave: string;
+          dia: string;
+          intentos: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          clave: string;
+          dia?: string;
+          intentos?: number;
+        };
+        Update: {
+          clave?: string;
+          dia?: string;
+          intentos?: number;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       salidas_ocupacion: {
@@ -487,6 +506,14 @@ export type Database = {
           tour_id: string;
           tour_nombre: string;
         }[];
+      };
+      registrar_intento_reserva: {
+        Args: {
+          p_clave: string;
+          p_limite_global: number;
+          p_limite_visitante: number;
+        };
+        Returns: boolean;
       };
       registrar_mensaje_asistente: {
         Args: {

@@ -7,6 +7,10 @@ try {
   // En CI las variables vienen del entorno.
 }
 
+// Sal del hash de visitantes: el límite de reservas la necesita siempre, y las pruebas la
+// usan para calcular la clave de su propia IP. En CI no hay otra.
+process.env.ASISTENTE_SALT ||= 'sal-solo-para-pruebas';
+
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 90_000,
@@ -41,6 +45,15 @@ export default defineConfig({
     timeout: 300_000,
     // El asistente usa el modelo simulado: sin Groq, sin cuota y sin límites de uso.
     // MOVIL_ORIGENES: origen de Expo web en local, para las pruebas de CORS.
-    env: { ASISTENTE_MOCK: '1', MOVIL_ORIGENES: 'http://localhost:8081' },
+    // RESERVAS_LIMITE_*: altos, porque toda la suite comparte IP. Las pruebas del límite usan
+    // IPs propias y dejan el contador cerca del tope (tests/e2e/limite-reservas.spec.ts).
+    env: {
+      ASISTENTE_MOCK: '1',
+      MOVIL_ORIGENES: 'http://localhost:8081',
+      ASISTENTE_SALT: process.env.ASISTENTE_SALT,
+      RESERVAS_LIMITE_VISITANTE: '1000',
+      RESERVAS_LIMITE_GLOBAL: '100000',
+      CRON_SECRET: 'cron-solo-para-pruebas',
+    },
   },
 });

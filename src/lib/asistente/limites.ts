@@ -2,8 +2,11 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 
-/** Primera IP de `x-forwarded-for` (la del visitante); sin ella, un valor fijo. */
-export function ipDe(request: Request) {
+/**
+ * Primera IP de `x-forwarded-for` (la del visitante); sin ella, un valor fijo. Acepta un
+ * Request o `{ headers: await headers() }` desde una Server Action.
+ */
+export function ipDe(request: { headers: Pick<Headers, 'get'> }) {
   const reenviada = request.headers.get('x-forwarded-for');
   return reenviada?.split(',')[0]?.trim() || 'desconocida';
 }
@@ -15,7 +18,8 @@ export function claveVisitante(ip: string) {
   return createHash('sha256').update(`${ip}${sal}`).digest('hex');
 }
 
-function entero(valor: string | undefined, porDefecto: number) {
+/** Entero positivo de una variable de entorno; si falta o no es válido, el valor por defecto. */
+export function entero(valor: string | undefined, porDefecto: number) {
   const n = Number.parseInt(valor ?? '', 10);
   return Number.isInteger(n) && n > 0 ? n : porDefecto;
 }

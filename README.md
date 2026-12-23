@@ -22,7 +22,7 @@ Para entrar al panel del dueño, usá uno de estos usuarios en `/login`:
 
 Para probar el pago, reservá un tour y usá la tarjeta de prueba `4242 4242 4242 4242`, cualquier fecha futura y cualquier CVC.
 
-Las salidas de la demo se cargaron con 14 días por delante. Pasado ese plazo hay que programar salidas nuevas desde el panel.
+Las cuentas son públicas: cualquiera puede entrar y editar esos dos negocios. Una tarea diaria los devuelve a los datos originales y mantiene 14 días de salidas (ver [Tarea diaria de la demo](#tarea-diaria-de-la-demo)). El correo, la contraseña y el teléfono de esas dos cuentas no se pueden cambiar.
 
 ## Capturas
 
@@ -93,6 +93,10 @@ La reserva se confirma solo por webhook, con la firma verificada. Cada evento se
 
 Al reservar se genera un token aleatorio de 32 bytes. El turista lo recibe en su enlace y la base guarda solo su hash SHA-256. Quien tenga el enlace puede ver y cancelar la reserva.
 
+### Límite de intentos de reserva
+
+Una reserva pendiente retiene cupo 30 minutos. Para que nadie agote las salidas, cada visitante tiene 10 intentos por día y el sitio 200 en total (`RESERVAS_LIMITE_VISITANTE` y `RESERVAS_LIMITE_GLOBAL`), contados igual en el formulario web y en `/api/movil/reservas`. Cuenta cada intento con datos válidos, se cree o no la reserva. No se guarda la IP, solo su hash con `ASISTENTE_SALT`. Si el contador falla, la reserva no se crea.
+
 ### Otras decisiones
 
 - Dinero en centavos de USD, siempre como entero.
@@ -127,6 +131,30 @@ npm run asistente:evaluar
 ```
 
 La primera corrida completa de los 30 casos originales dio 27 de 30. Tras ajustar el prompt, los 3 que fallaban y otros 5 pasaron (8 de 8). El 18 de noviembre de 2026, con las correcciones de reservas ya en main, se corrieron los 6 casos de reserva (25, 26, 27, 31, 32 y 33) contra Groq real: 6 de 6 (100 %). Los demás casos no se repitieron para no gastar la cuota diaria, así que no hay un puntaje reciente de los 36. No corre en CI: ahí las pruebas e2e usan un modelo simulado (`ASISTENTE_MOCK=1`).
+
+## Tarea diaria de la demo
+
+Vercel Cron Jobs llama todos los días a `GET /api/demo/restaurar` (`vercel.json`, 08:00 UTC, 2 de la mañana en Costa Rica; en el plan Hobby puede correr en cualquier momento de esa hora). Solo toca los 2 negocios de la demo. Comprueba que cada uno siga siendo de su dueño y que cada tour y salida sea de su negocio; si un id de la demo quedó en manos de otro, no lo toca y lo informa como error:
+
+- Devuelve los 2 negocios y sus 4 tours a los valores del seed (`src/lib/demo/datos.ts`), sin portada subida. Los tours agregados se desactivan.
+- Mantiene las salidas de los próximos 14 días. Las salidas futuras a otra hora o de tours agregados se cancelan. No borra ninguna, y las que tienen reservas no se tocan: solo se informan.
+- Siete días después de cada salida reemplaza el nombre, el correo y el teléfono de sus reservas por datos genéricos. No borra reservas ni cambia montos o estados.
+- Borra los contadores de uso de más de 30 días y sirve de ping para que Supabase no pause el proyecto.
+
+Límites aceptados:
+
+- Si entra una reserva justo mientras se cancela una salida, la tarea la vuelve a programar. Si además falla esa vuelta atrás (o se corta la función), la salida queda cancelada con una reserva. Un fallo se ve como error 500 de ese día, pero las corridas siguientes ya no la informan: hay que reprogramarla a mano.
+- Los 7 días se cuentan desde la fecha de la salida, y el dueño puede cambiarla. Quien entre con una cuenta demo puede mover una salida al pasado y adelantar la anonimización de sus reservas.
+
+Se puede repetir sin duplicar nada. Pide `Authorization: Bearer <CRON_SECRET>`; sin esa variable en Vercel responde siempre 401.
+
+Para ver qué cambiaría, sin escribir nada:
+
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" "http://localhost:3000/api/demo/restaurar?simular=1"
+```
+
+Las credenciales de las dos cuentas las protege un trigger (`0008_credenciales_demo.sql`). Para cambiarlas a propósito hay que revertirlo primero con `supabase/revertir/0008_credenciales_demo.sql`.
 
 ## Correrlo en local
 
@@ -169,7 +197,9 @@ Necesitás:
    | `RESEND_API_KEY`                | Resend, API Keys                                           |
    | `EMAIL_FROM`                    | Ya viene con el remitente de prueba de Resend              |
    | `GROQ_API_KEY`                  | [console.groq.com](https://console.groq.com), gratis. Sin ella el chat no responde |
-   | `ASISTENTE_SALT`                | Cualquier texto aleatorio (sal del hash de visitantes)     |
+   | `ASISTENTE_SALT`                | Cualquier texto aleatorio (sal del hash de visitantes). Obligatoria: sin ella no se pueden crear reservas |
+   | `RESERVAS_LIMITE_VISITANTE`, `RESERVAS_LIMITE_GLOBAL` | Opcionales. Intentos de reserva por día: 10 por visitante y 200 en total. Necesitan `ASISTENTE_SALT` |
+   | `CRON_SECRET`                   | Cualquier texto aleatorio. Protege la tarea diaria de la demo |
    | `MOVIL_ORIGENES`                | Orígenes de la versión web de la app móvil, separados por comas (en local, `http://localhost:8081`). Cada uno como `esquema://host[:puerto]`, sin ruta ni puerto por defecto. Solo habilita CORS en `/api/movil/*` y `/api/asistente`; vacía, no se agrega ninguna cabecera CORS |
 
    Con `onboarding@resend.dev`, Resend solo entrega correos al dueño de la cuenta. Con los correos de prueba de la demo, el envío falla y se registra, y la reserva sigue igual. Para entregar a cualquier destinatario hay que verificar un dominio en Resend y cambiar `EMAIL_FROM`.
@@ -227,7 +257,8 @@ La demo corre en Vercel, con Supabase Cloud y Stripe en modo prueba.
 
 1. `supabase link --project-ref <ref>` y `supabase db push`.
 2. En Supabase Auth: Site URL y Redirect URLs al dominio de Vercel (`/auth/callback`), con la confirmación de correo activa.
-3. En Vercel: cargar las 8 variables de `.env.example` con la URL de producción.
+3. En Vercel: cargar las variables de `.env.example` con la URL de producción. `ASISTENTE_SALT` y `CRON_SECRET` son obligatorias para reservar y para la tarea diaria.
+   Las migraciones se aplican antes de desplegar el código que las usa: sin `0007_limite_reservas.sql` no se pueden crear reservas.
 4. En Stripe: crear un endpoint `https://<dominio>/api/stripe/webhook` con los eventos `checkout.session.completed` y `checkout.session.expired`, y poner su secreto en `STRIPE_WEBHOOK_SECRET`.
 5. Opcional, solo para una demo: cargar `supabase/seed.sql` en la base de producción.
 
